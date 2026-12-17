@@ -1,0 +1,22 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: src/ForensicLab.Api/Dockerfile
+    environment:
+      ForensicLab__ApiKey: ${FORENSIC_API_KEY:-}
+      ForensicLab__Cors: http://localhost:8080
+    volumes:
+      - lab-data:/data
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    depends_on: [api]
+    # Só na máquina local: o laboratório guarda evidência, não fica exposto na rede.
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+
+volumes:
+  lab-data:
