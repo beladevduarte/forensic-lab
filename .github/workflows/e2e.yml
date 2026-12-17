@@ -1,0 +1,73 @@
+name: ponta-a-ponta
+
+# Caso de demonstração inteiro: API real, evidências com hash da aquisição, análise
+# importada pelo analisador, relatório e a cadeia conferida fora da API.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  caso-demo:
+    runs-on: ubuntu-latest
+    env:
+      U: http://localhost:5080/api/v1
+      WHO: "Perita%20CI"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ./analyzer
+
+      - name: Sobe a API
+        run: |
+          ForensicLab__DataDir="$RUNNER_TEMP/lab" nohup dotnet run --project src/ForensicLab.Api -c Release --urls http://localhost:5080 > api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:5080/health && break; sleep 2; done
+
+      - name: Abre o caso e registra as evidências
+        run: |
+          set -euo pipefail
+          id=$(curl -sf -H "X-Investigator: $WHO" -H "Content-Type: application/json" $U/cases \
+            -d '{"title":"Caso de demonstracao","description":"CI"}' | jq -r .id)
+          echo "CASE=$id" >> "$GITHUB_ENV"
+          for f in samples/caso-demo/*; do
+            sha=$(forensic-analyzer hash "$f" | awk '/sha256/ {print $2}')
+            curl -sf -H "X-Investigator: $WHO" -F "file=@$f" -F "kind=Log" -F "expectedSha256=$sha" $U/cases/$id/evidence | jq -e '.lastVerification == "Intact"'
+          done
+          # Arquivo diferente do adquirido tem que ser recusado.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Investigator: $WHO" -F "file=@samples/caso-demo/auth.log" \
+            -F "expectedSha256=$(printf '0%.0s' $(seq 64))" $U/cases/$id/evidence)
+          test "$code" = 422
+
+      - name: Analisa e importa
+        run: |
+          forensic-analyzer analyze samples/caso-demo/* --year 2026 --tz=-03:00 --host srv-web-01 \
+            --push http://localhost:5080 --case "$CASE" --investigator "Perita CI" -o analise.json
+          curl -sf "$U/cases/$CASE/findings" | jq -e '[.[] | select(.severity == "critical")] | length >= 4'
+
+      - name: Relatório e cadeia conferida fora da API
+        run: |
+          set -euo pipefail
+          curl -sf -H "X-Investigator: $WHO" "$U/cases/$CASE/report?format=md" -o relatorio.md
+          grep -q "Cadeia íntegra" relatorio.md
+          curl -sf "$U/cases/$CASE/custody" -o custodia.json
+          forensic-analyzer verify-chain custodia.json
+          curl -sf "$U/cases/$CASE/custody/verify" | jq -e .valid
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caso-demo
+          path: |
+            analise.json
+            relatorio.md
+            custodia.json
+            api.log

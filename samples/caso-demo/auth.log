@@ -1,0 +1,40 @@
+Nov 28 00:00:01 srv-web-01 CRON[1801]: (root) CMD (/usr/local/bin/backup-diario.sh)
+Nov 28 00:17:01 srv-web-01 CRON[1822]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)
+Nov 28 00:42:10 srv-web-01 sshd[1840]: Accepted publickey for operacao from 10.0.0.15 port 50112 ssh2: ED25519 SHA256:q1b9mXkV0aZ7c2p
+Nov 28 00:42:10 srv-web-01 sshd[1840]: pam_unix(sshd:session): session opened for user operacao(uid=1001) by (uid=0)
+Nov 28 00:44:02 srv-web-01 sudo:  operacao : TTY=pts/1 ; PWD=/home/operacao ; USER=root ; COMMAND=/usr/bin/systemctl status nginx
+Nov 28 00:51:40 srv-web-01 sshd[1840]: pam_unix(sshd:session): session closed for user operacao
+Nov 28 01:17:01 srv-web-01 CRON[1902]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)
+Nov 28 02:02:11 srv-web-01 sshd[2001]: Failed password for root from 203.0.113.50 port 40110 ssh2
+Nov 28 02:02:34 srv-web-01 sshd[2002]: Invalid user admin from 203.0.113.50 port 40117
+Nov 28 02:02:34 srv-web-01 sshd[2002]: Failed password for invalid user admin from 203.0.113.50 port 40117 ssh2
+Nov 28 02:03:04 srv-web-01 sshd[2003]: Failed password for root from 203.0.113.50 port 40124 ssh2
+Nov 28 02:03:41 srv-web-01 sshd[2004]: Invalid user ubuntu from 203.0.113.50 port 40131
+Nov 28 02:03:41 srv-web-01 sshd[2004]: Failed password for invalid user ubuntu from 203.0.113.50 port 40131 ssh2
+Nov 28 02:04:06 srv-web-01 sshd[2005]: Failed password for deploy from 203.0.113.50 port 40138 ssh2
+Nov 28 02:04:38 srv-web-01 sshd[2006]: Failed password for root from 203.0.113.50 port 40145 ssh2
+Nov 28 02:05:17 srv-web-01 sshd[2007]: Failed password for invalid user git from 203.0.113.50 port 40152 ssh2
+Nov 28 02:05:44 srv-web-01 sshd[2008]: Failed password for deploy from 203.0.113.50 port 40159 ssh2
+Nov 28 02:06:18 srv-web-01 sshd[2009]: Failed password for invalid user postgres from 203.0.113.50 port 40166 ssh2
+Nov 28 02:06:59 srv-web-01 sshd[2010]: Invalid user admin from 203.0.113.50 port 40173
+Nov 28 02:06:59 srv-web-01 sshd[2010]: Failed password for invalid user admin from 203.0.113.50 port 40173 ssh2
+Nov 28 02:07:28 srv-web-01 sshd[2011]: Failed password for deploy from 203.0.113.50 port 40180 ssh2
+Nov 28 02:08:04 srv-web-01 sshd[2012]: Failed password for root from 203.0.113.50 port 40187 ssh2
+Nov 28 02:08:28 srv-web-01 sshd[2013]: Failed password for deploy from 203.0.113.50 port 40194 ssh2
+Nov 28 02:08:59 srv-web-01 sshd[2014]: Failed password for deploy from 203.0.113.50 port 40201 ssh2
+Nov 28 02:09:52 srv-web-01 sshd[2031]: Accepted password for deploy from 203.0.113.50 port 40299 ssh2
+Nov 28 02:09:52 srv-web-01 sshd[2031]: pam_unix(sshd:session): session opened for user deploy(uid=1000) by (uid=0)
+Nov 28 02:11:37 srv-web-01 sudo:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/id
+Nov 28 02:12:05 srv-web-01 sudo:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/bash
+Nov 28 02:12:05 srv-web-01 sudo: pam_unix(sudo:session): session opened for user root(uid=0) by deploy(uid=1000)
+Nov 28 02:14:21 srv-web-01 useradd[2240]: new group: name=suporte, GID=1002
+Nov 28 02:14:21 srv-web-01 useradd[2240]: new user: name=suporte, UID=1002, GID=1002, home=/home/suporte, shell=/bin/bash, from=/dev/pts/0
+Nov 28 02:14:48 srv-web-01 usermod[2244]: add 'suporte' to group 'sudo'
+Nov 28 02:14:48 srv-web-01 usermod[2244]: add 'suporte' to shadow group 'sudo'
+Nov 28 02:16:03 srv-web-01 crontab[2251]: (root) BEGIN EDIT (root)
+Nov 28 02:16:30 srv-web-01 crontab[2251]: (root) REPLACE (root)
+Nov 28 02:16:30 srv-web-01 crontab[2251]: (root) END EDIT (root)
+Nov 28 02:17:01 srv-web-01 CRON[2260]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)
+Nov 28 02:20:01 srv-web-01 CRON[2266]: (root) CMD (/tmp/.k >/dev/null 2>&1)
+Nov 28 02:23:44 srv-web-01 sshd[2031]: pam_unix(sshd:session): session closed for user deploy
+Nov 28 02:25:01 srv-web-01 CRON[2280]: (root) CMD (/tmp/.k >/dev/null 2>&1)
