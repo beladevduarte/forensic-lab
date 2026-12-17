@@ -1,0 +1,29 @@
+name: api
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "*.slnx", "Directory.Build.props", ".github/workflows/api.yml"]
+  pull_request:
+    paths: ["src/**", "tests/**", "*.slnx", "Directory.Build.props", ".github/workflows/api.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore ForensicLab.slnx
+      - run: dotnet build ForensicLab.slnx --no-restore -c Release
+      - run: dotnet test ForensicLab.slnx --no-build -c Release --logger "console;verbosity=normal"
+      - name: Pacotes com vulnerabilidade conhecida
+        run: |
+          dotnet list ForensicLab.slnx package --vulnerable --include-transitive | tee vuln.txt
+          ! grep -q "has the following vulnerable packages" vuln.txt
