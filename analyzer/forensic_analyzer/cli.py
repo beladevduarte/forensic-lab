@@ -52,15 +52,16 @@ def _print_summary(result: dict, out=None) -> None:
 def _push(result: dict, url: str, case: int, evidence: int | None, investigator: str, key: str | None) -> dict:
     body = {k: result[k] for k in ("analyzer", "events", "findings")}
     body["evidenceId"] = evidence
-    req = urllib.request.Request(
+    # Só http e https: urllib também abriria file:// e esquemas customizados.
+    if not url.startswith(("http://", "https://")):
+        raise SystemExit("URL do Forensic Lab precisa começar com http:// ou https://")
+    req = urllib.request.Request(  # noqa: S310
         f"{url.rstrip('/')}/api/v1/cases/{case}/analysis",
         data=json.dumps(body).encode(),
         method="POST",
         headers={"Content-Type": "application/json", "X-Investigator": urllib.parse.quote(investigator), **({"X-Api-Key": key} if key else {})},
     )
-    if not req.full_url.startswith(("http://", "https://")):
-        raise SystemExit("URL do Forensic Lab precisa começar com http:// ou https://")
-    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310 (esquema conferido acima)
+    with urllib.request.urlopen(req, timeout=120) as r:  # noqa: S310
         return json.load(r)
 
 
