@@ -111,7 +111,7 @@ const PAGE = 200;
     .raw td { background: #f7f7f4; }
     pre { margin: 0; font: 0.78rem/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
     .more { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem; }
-    @media (max-width: 900px) { .filters { grid-template-columns: 1fr 1fr; } .filters .wide, .filters .actions { grid-column: span 2; } }
+    @media (max-width: 900px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters .wide, .filters .actions { grid-column: span 2; } }
   `,
 })
 export class TimelineTab {

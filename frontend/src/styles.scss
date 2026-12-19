@@ -74,3 +74,11 @@ tr:last-child td { border-bottom: 0; }
 .notice.ok { border-color: var(--ok); background: var(--ok-bg); }
 .error { color: var(--bad); }
 .empty { color: var(--ink-3); padding: 1.5rem 0; text-align: center; }
+
+/* No celular a tabela rola sozinha; a página não. */
+@media (max-width: 860px) {
+  table { display: block; overflow-x: auto; }
+  main { overflow-wrap: anywhere; }
+  table, pre { overflow-wrap: normal; }
+  input, select { max-width: 100%; min-width: 0; }
+}

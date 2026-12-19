@@ -64,6 +64,11 @@ type Tab = 'evidencias' | 'linha' | 'achados' | 'custodia' | 'relatorio';
     nav { display: flex; gap: 0.2rem; border-bottom: 1px solid var(--rule); margin-bottom: 1.2rem; }
     nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.55rem 0.9rem; font: 500 0.9rem var(--sans); color: var(--ink-2); cursor: pointer; margin-bottom: -1px; }
     nav button.on { color: var(--ink); border-bottom-color: var(--ink); }
+    @media (max-width: 720px) {
+      .head { flex-direction: column; gap: 1rem; }
+      nav { overflow-x: auto; }
+      nav button { white-space: nowrap; margin-bottom: 0; }
+    }
   `,
 })
 export class CasePage {

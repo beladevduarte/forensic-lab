@@ -42,7 +42,7 @@ import { Case } from '../../core/models';
   styles: `
     .layout { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1rem; align-items: start; }
     .panel + .panel { margin-top: 0; }
-    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   `,
 })
 export class ReportTab {

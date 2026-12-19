@@ -79,7 +79,7 @@ import { SeverityBadge } from '../../shared/tag';
     li p { margin: 0.45rem 0 0.5rem; max-width: 80ch; color: var(--ink-2); }
     .meta { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
     .cmd { font: 0.74rem/1.5 var(--mono); background: var(--ink); color: #e6e6e1; padding: 0.6rem 0.7rem; border-radius: 2px; overflow-x: auto; margin: 0; }
-    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   `,
 })
 export class FindingsTab {
