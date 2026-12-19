@@ -1,6 +1,17 @@
 # Forensic Lab
 
+[![api](https://github.com/beladevduarte/forensic-lab/actions/workflows/api.yml/badge.svg?branch=main)](https://github.com/beladevduarte/forensic-lab/actions/workflows/api.yml)
+[![analyzer](https://github.com/beladevduarte/forensic-lab/actions/workflows/analyzer.yml/badge.svg?branch=main)](https://github.com/beladevduarte/forensic-lab/actions/workflows/analyzer.yml)
+[![frontend](https://github.com/beladevduarte/forensic-lab/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/beladevduarte/forensic-lab/actions/workflows/frontend.yml)
+[![ponta-a-ponta](https://github.com/beladevduarte/forensic-lab/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/beladevduarte/forensic-lab/actions/workflows/e2e.yml)
+
 Laboratório de investigação digital: registro de evidências com hash, cadeia de custódia à prova de adulteração, linha do tempo unificada de logs, correlação de eventos e relatório técnico.
+
+> *Digital forensics lab: hashed evidence, a tamper-evident chain of custody, a unified log timeline and attack correlation mapped to MITRE ATT&CK. C#, Python and Angular.*
+
+**Demonstração online:** [beladevduarte.github.io/forensic-lab](https://beladevduarte.github.io/forensic-lab/). Abre no navegador com um caso fictício completo. Os hashes e a cadeia de custódia são recalculados na sua máquina.
+
+![Achados do caso: web shell, força bruta, movimento lateral e log apagado](docs/telas/achados.png)
 
 Feito para responder às perguntas que uma perícia precisa responder com prova, não com confiança:
 
@@ -8,6 +19,16 @@ Feito para responder às perguntas que uma perícia precisa responder com prova,
 - **Quem teve a evidência, quando e para quê?** Cada ação entra numa cadeia de custódia encadeada por SHA-256. Alterar ou apagar um registro quebra todos os seguintes, e a verificação aponta qual.
 - **O que aconteceu, em que ordem?** Logs de Linux, servidor web, Windows e histórico de shell normalizados em UTC numa linha do tempo só, com cada evento apontando arquivo e linha de origem.
 - **Isso foi um ataque?** Regras de correlação ligam força bruta a acesso, acesso a escalada, conta comprometida a movimento lateral, e mapeiam no MITRE ATT&CK.
+
+### Linha do tempo
+
+Quatro fontes com formatos e fusos diferentes, uma ordem só. Em vermelho, os períodos com achados:
+
+![Linha do tempo unificada com histograma e filtros](docs/telas/linha-do-tempo.png)
+
+### Cadeia de custódia
+
+![Cadeia de custódia íntegra, com o hash de cada registro](docs/telas/custodia.png)
 
 ## Componentes
 
@@ -121,6 +142,10 @@ Sem Docker:
 dotnet run --project src/ForensicLab.Api --urls http://localhost:5080
 cd frontend && npm ci && npm start          # http://localhost:4200
 ```
+
+### Demonstração online
+
+O painel publicado no GitHub Pages não tem servidor. O caso foi montado numa API em execução e gravado por `frontend/scripts/gravar-demo.mjs`. A conferência da cadeia foi portada para TypeScript e é testada contra os registros que a API em C# gerou. Para rodar localmente: `cd frontend && npx ng serve --configuration demo`.
 
 ## Testes
 
