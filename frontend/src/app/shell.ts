@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { Session } from './core/api';
+import { DEMO } from './demo/demo-mode';
 
 @Component({
   selector: 'app-shell',
@@ -31,9 +32,13 @@ import { Session } from './core/api';
     @if (!session.investigator()) {
       <p class="warn">Informe seu nome antes de registrar qualquer coisa: cada ação entra na cadeia de custódia com o nome de quem agiu.</p>
     }
+    @if (demo) {
+      <p class="demo">Demonstração com um caso fictício gravado da API. Hash e custódia são calculados no seu navegador; o que for registrado some ao recarregar. <a href="https://github.com/beladevduarte/forensic-lab" target="_blank" rel="noopener">Código no GitHub</a></p>
+    }
     <main><router-outlet /></main>
   `,
   styles: `
+    .demo { margin: 0; padding: 0.55rem 2rem; background: #e9eaec; color: #3a3e47; font-size: 0.85rem; }
     header { display: flex; align-items: center; gap: 1.5rem; padding: 0.7rem 2rem; background: var(--ink); color: #f3f3f0; position: sticky; top: 0; z-index: 10; }
     .brand { display: flex; align-items: center; gap: 0.6rem; font: 600 1.1rem var(--cond); text-decoration: none; color: #fff; letter-spacing: 0.02em; }
     .clock { font: 0.75rem var(--mono); color: #9aa0aa; flex: 1; }
@@ -47,6 +52,7 @@ import { Session } from './core/api';
   `,
 })
 export class Shell {
+  protected readonly demo = DEMO;
   protected readonly session = inject(Session);
   protected readonly editing = signal(false);
   protected who = this.session.investigator();
