@@ -12,6 +12,7 @@ import {
   TimelineFilter,
   TimelineSummary,
 } from './models';
+import { DEMO } from '../demo/demo-mode';
 
 const WHO = 'forensic.investigator';
 const KEY = 'forensic.key';
@@ -22,7 +23,7 @@ const KEY = 'forensic.key';
  */
 @Injectable({ providedIn: 'root' })
 export class Session {
-  readonly investigator = signal(localStorage.getItem(WHO) ?? '');
+  readonly investigator = signal(localStorage.getItem(WHO) ?? (DEMO ? 'Visitante' : ''));
   readonly apiKey = signal(sessionStorage.getItem(KEY) ?? '');
 
   save(investigator: string, apiKey: string): void {
