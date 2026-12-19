@@ -65,6 +65,17 @@ def _push(result: dict, url: str, case: int, evidence: int | None, investigator:
         return json.load(r)
 
 
+def _join_tz(argv: list[str]) -> list[str]:
+    """Aceita "--tz -03:00": para o argparse, o valor com sinal de menos parece outra opção."""
+    out: list[str] = []
+    for arg in argv:
+        if out and out[-1] == "--tz":
+            out[-1] = f"--tz={arg}"
+        else:
+            out.append(arg)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="forensic-analyzer", description=__doc__)
     ap.add_argument("--version", action="version", version=__version__)
@@ -89,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     v = sub.add_parser("verify-chain", help="confere uma cadeia de custódia exportada (GET /cases/{id}/custody)")
     v.add_argument("file", type=Path)
 
-    args = ap.parse_args(argv)
+    args = ap.parse_args(_join_tz(sys.argv[1:] if argv is None else argv))
 
     if args.cmd == "hash":
         for f in args.files:
