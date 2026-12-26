@@ -7,7 +7,7 @@ name = "forensic-analyzer"
 version = "0.1.0"
 description = "Linha do tempo e correlação de logs para o Forensic Lab"
 requires-python = ">=3.12"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 dependencies = []
 
 [project.optional-dependencies]
