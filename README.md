@@ -69,7 +69,7 @@ curl -s localhost:5080/api/v1/cases/1/custody > custodia.json
 forensic-analyzer verify-chain custodia.json
 ```
 
-A custódia registra sozinha: abertura e encerramento do caso, registro e recusa de evidência, verificação de integridade, cópia retirada, análise importada (com o SHA-256 do lote) e relatório emitido (com o SHA-256 do documento). Transferências, lacres e observações são registradas à mão, a partir de uma lista fechada de ações.
+A custódia registra sozinha: abertura e encerramento do caso, registro e recusa de evidência, verificação de integridade, cópia retirada, análise importada (com o SHA-256 do lote) e relatório emitido (com o SHA-256 do documento). Cada ação e o registro dela são gravados na mesma transação: não existe evidência sem custódia nem custódia de algo que falhou. Caso encerrado não aceita evidência, análise nem edição; para mudar algo é preciso reabrir, e a reabertura fica registrada. Transferências, lacres e observações são registradas à mão, a partir de uma lista fechada de ações.
 
 O nome de quem age vai no cabeçalho `X-Investigator` em toda escrita; sem ele a API recusa. Como cabeçalho HTTP só aceita ASCII, o nome vai em percent-encoding (`Lu%C3%ADsa`) e a API decodifica.
 

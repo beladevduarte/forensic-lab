@@ -29,29 +29,19 @@ public class CustodyChain(LabDb db, TimeProvider clock)
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 
-    public async Task<CustodyEvent> AppendAsync(int caseId, int? evidenceId, string action, string actor, string details,
-        CancellationToken ct = default)
+    /// <summary>
+    /// Executa uma mudança e o registro de custódia dela na mesma transação: ou os dois ficam
+    /// gravados, ou nenhum. Também é aqui que a numeração de casos e rótulos fica livre de corrida.
+    /// </summary>
+    public async Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct = default)
     {
         await Gate.WaitAsync(ct);
         try
         {
-            var last = await db.Custody.Where(c => c.CaseId == caseId).OrderByDescending(c => c.Seq).FirstOrDefaultAsync(ct);
-            var e = new CustodyEvent
-            {
-                CaseId = caseId,
-                EvidenceId = evidenceId,
-                Seq = (last?.Seq ?? 0) + 1,
-                Action = action,
-                Actor = actor,
-                // Precisão de microssegundo para o valor gravado e o hasheado serem idênticos.
-                At = TruncateToMicroseconds(clock.GetUtcNow().UtcDateTime),
-                Details = details,
-                PrevHash = last?.Hash ?? Genesis,
-            };
-            e.Hash = ComputeHash(e);
-            db.Custody.Add(e);
-            await db.SaveChangesAsync(ct);
-            return e;
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var result = await work();
+            await tx.CommitAsync(ct);
+            return result;
         }
         finally
         {
@@ -59,10 +49,38 @@ public class CustodyChain(LabDb db, TimeProvider clock)
         }
     }
 
+    public Task<CustodyEvent> AppendAsync(int caseId, int? evidenceId, string action, string actor, string details,
+        CancellationToken ct = default) =>
+        db.Database.CurrentTransaction is null
+            ? InTransactionAsync(() => InsertAsync(caseId, evidenceId, action, actor, details, ct), ct)
+            : InsertAsync(caseId, evidenceId, action, actor, details, ct);
+
+    private async Task<CustodyEvent> InsertAsync(int caseId, int? evidenceId, string action, string actor, string details, CancellationToken ct)
+    {
+        var last = await db.Custody.Where(c => c.CaseId == caseId).OrderByDescending(c => c.Seq).FirstOrDefaultAsync(ct);
+        var e = new CustodyEvent
+        {
+            CaseId = caseId,
+            EvidenceId = evidenceId,
+            Seq = (last?.Seq ?? 0) + 1,
+            Action = action,
+            Actor = actor,
+            // Precisão de microssegundo para o valor gravado e o hasheado serem idênticos.
+            At = TruncateToMicroseconds(clock.GetUtcNow().UtcDateTime),
+            Details = details,
+            PrevHash = last?.Hash ?? Genesis,
+        };
+        e.Hash = ComputeHash(e);
+        db.Custody.Add(e);
+        await db.SaveChangesAsync(ct);
+        return e;
+    }
+
     public async Task<ChainCheck> VerifyAsync(int caseId, CancellationToken ct = default)
     {
         var events = await db.Custody.AsNoTracking().Where(c => c.CaseId == caseId).OrderBy(c => c.Seq).ToListAsync(ct);
-        return Verify(events);
+        // Todo caso nasce com o registro de abertura. Nenhum registro quer dizer que a cadeia foi apagada.
+        return events.Count == 0 ? new(false, 0, 1, "nenhum registro: a cadeia foi apagada", null) : Verify(events);
     }
 
     public static ChainCheck Verify(IReadOnlyList<CustodyEvent> events)

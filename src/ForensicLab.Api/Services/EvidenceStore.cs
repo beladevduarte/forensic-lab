@@ -2,6 +2,10 @@ using System.Security.Cryptography;
 
 namespace ForensicLab.Api.Services;
 
+/// <summary>O arquivo já guardado sob este hash foi alterado no disco.</summary>
+public class StoredCopyAlteredException(string sha256)
+    : Exception($"a cópia já guardada com o SHA-256 {sha256} foi alterada no armazenamento");
+
 public record StoredFile(string Path, long Size, string Md5, string Sha1, string Sha256);
 
 /// <summary>
@@ -42,7 +46,11 @@ public class EvidenceStore(string root)
             var final = Path.Combine(Root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(final)!);
             if (File.Exists(final))
+            {
+                // A cópia guardada só serve para a evidência nova se ainda for o mesmo conteúdo.
+                if (await RehashAsync(relative, ct) != hash) throw new StoredCopyAlteredException(hash);
                 File.Delete(temp);
+            }
             else
             {
                 File.Move(temp, final);

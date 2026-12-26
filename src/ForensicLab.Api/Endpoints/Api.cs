@@ -17,7 +17,9 @@ public static class Api
     public static void Map(WebApplication app)
     {
         var api = app.MapGroup("/api/v1").AddEndpointFilter<AccessFilter>();
-        app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+        app.MapGet("/health", async (LabDb db) => await db.Database.CanConnectAsync()
+            ? Results.Ok(new { status = "ok" })
+            : Results.Json(new { status = "banco indisponível" }, statusCode: 503));
 
         // Casos ---------------------------------------------------------------------------
 
@@ -35,19 +37,22 @@ public static class Api
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["informe um título"] });
             var now = clock.GetUtcNow().UtcDateTime;
             var year = now.Year.ToString();
-            var seq = await db.Cases.CountAsync(c => c.Number.StartsWith(year + "-")) + 1;
-            var c = new Case
+            return await chain.InTransactionAsync(async () =>
             {
-                Number = $"{year}-{seq:0000}",
-                Title = body.Title.Trim(),
-                Description = body.Description?.Trim() ?? "",
-                LeadInvestigator = string.IsNullOrWhiteSpace(body.LeadInvestigator) ? Actor(http) : body.LeadInvestigator.Trim(),
-                CreatedAt = now,
-            };
-            db.Cases.Add(c);
-            await db.SaveChangesAsync();
-            await chain.AppendAsync(c.Id, null, "caso aberto", Actor(http), $"{c.Number}: {c.Title}");
-            return Results.Created($"/api/v1/cases/{c.Id}", CaseOut.From(c, 0, 0));
+                var seq = await db.Cases.CountAsync(c => c.Number.StartsWith(year + "-")) + 1;
+                var c = new Case
+                {
+                    Number = $"{year}-{seq:0000}",
+                    Title = body.Title.Trim(),
+                    Description = body.Description?.Trim() ?? "",
+                    LeadInvestigator = string.IsNullOrWhiteSpace(body.LeadInvestigator) ? Actor(http) : body.LeadInvestigator.Trim(),
+                    CreatedAt = now,
+                };
+                db.Cases.Add(c);
+                await db.SaveChangesAsync();
+                await chain.AppendAsync(c.Id, null, "caso aberto", Actor(http), $"{c.Number}: {c.Title}");
+                return Results.Created($"/api/v1/cases/{c.Id}", CaseOut.From(c, 0, 0));
+            });
         });
 
         api.MapGet("/cases/{id:int}", async (int id, LabDb db) =>
@@ -57,18 +62,35 @@ public static class Api
             return Results.Ok(CaseOut.From(c, await db.Timeline.CountAsync(t => t.CaseId == id), await db.Findings.CountAsync(f => f.CaseId == id)));
         });
 
-        api.MapPatch("/cases/{id:int}", async (int id, CasePatch body, LabDb db, CustodyChain chain, TimeProvider clock, HttpContext http) =>
+        api.MapPatch("/cases/{id:int}", async (int id, CasePatch body, LabDb db, CustodyChain chain, TimeProvider clock, HttpContext http) => await chain.InTransactionAsync(async () =>
         {
             var c = await db.Cases.Include(x => x.Evidence).FirstOrDefaultAsync(x => x.Id == id);
             if (c is null) return Results.NotFound();
-            if (body.Title is not null) c.Title = body.Title.Trim();
-            if (body.Description is not null) c.Description = body.Description.Trim();
-            if (body.LeadInvestigator is not null) c.LeadInvestigator = body.LeadInvestigator.Trim();
-            if (body.Conclusion is not null) c.Conclusion = body.Conclusion.Trim();
+            if (body.Title is not null && body.Title.Trim().Length < 3)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["informe um título"] });
+
+            // Tudo que recusa o pedido vem antes da primeira gravação.
+            if (body.Status == CaseStatus.Closed && string.IsNullOrWhiteSpace(body.Conclusion ?? c.Conclusion))
+                return Results.Problem("registre a conclusão antes de encerrar o caso", statusCode: 422);
+
+            var edited = new List<string>();
+            void Edit(string label, string? value, string current, Action<string> set)
+            {
+                if (value?.Trim() is not { } text || text == current) return;
+                set(text);
+                edited.Add(label);
+            }
+            Edit("título", body.Title, c.Title, v => c.Title = v);
+            Edit("escopo", body.Description, c.Description, v => c.Description = v);
+            Edit("responsável", body.LeadInvestigator, c.LeadInvestigator, v => c.LeadInvestigator = v);
+            Edit("conclusão", body.Conclusion, c.Conclusion, v => c.Conclusion = v);
+            if (edited.Count > 0)
+            {
+                if (c.Status == CaseStatus.Closed && body.Status != CaseStatus.Open) return ClosedCase();
+                await chain.AppendAsync(c.Id, null, "caso alterado", Actor(http), string.Join(", ", edited));
+            }
             if (body.Status is { } status && status != c.Status)
             {
-                if (status == CaseStatus.Closed && string.IsNullOrWhiteSpace(c.Conclusion))
-                    return Results.Problem("registre a conclusão antes de encerrar o caso", statusCode: 422);
                 c.Status = status;
                 c.ClosedAt = status == CaseStatus.Closed ? clock.GetUtcNow().UtcDateTime : null;
                 await chain.AppendAsync(c.Id, null, status == CaseStatus.Closed ? "caso encerrado" : "caso reaberto", Actor(http),
@@ -76,7 +98,7 @@ public static class Api
             }
             await db.SaveChangesAsync();
             return Results.Ok(CaseOut.From(c, await db.Timeline.CountAsync(t => t.CaseId == id), await db.Findings.CountAsync(f => f.CaseId == id)));
-        });
+        }));
 
         // Evidências ----------------------------------------------------------------------
 
@@ -89,10 +111,19 @@ public static class Api
         {
             var c = await db.Cases.FindAsync(id);
             if (c is null) return Results.NotFound();
-            if (c.Status == CaseStatus.Closed) return Results.Problem("caso encerrado não recebe evidência", statusCode: 409);
+            if (c.Status == CaseStatus.Closed) return ClosedCase();
 
             await using var stream = file.OpenReadStream();
-            var saved = await store.SaveAsync(stream, http.RequestAborted);
+            StoredFile saved;
+            try
+            {
+                saved = await store.SaveAsync(stream, http.RequestAborted);
+            }
+            catch (StoredCopyAlteredException e)
+            {
+                await chain.AppendAsync(id, null, "recebimento recusado", Actor(http), $"{file.FileName}: {e.Message}");
+                return Results.Problem($"{e.Message}. Verifique a integridade das evidências com esse hash antes de registrar outra.", statusCode: 409);
+            }
             var expected = expectedSha256?.Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(expected) && expected != saved.Sha256)
             {
@@ -102,36 +133,45 @@ public static class Api
                 return Results.Problem($"o SHA-256 do arquivo recebido ({saved.Sha256}) não confere com o informado na aquisição", statusCode: 422);
             }
 
-            var now = clock.GetUtcNow().UtcDateTime;
-            var e = new Evidence
+            // O envio pode levar minutos. Só a gravação fica na transação, e o estado do caso é lido de novo.
+            return await chain.InTransactionAsync(async () =>
             {
-                CaseId = id,
-                Label = await NextLabel(db, id),
-                Description = description?.Trim() ?? "",
-                Kind = kind ?? EvidenceKind.File,
-                OriginalName = Path.GetFileName(file.FileName),
-                Size = saved.Size, Md5 = saved.Md5, Sha1 = saved.Sha1, Sha256 = saved.Sha256,
-                StoredPath = saved.Path,
-                Source = source?.Trim() ?? "",
-                AcquiredBy = Actor(http),
-                AcquiredAt = acquiredAt?.ToUniversalTime() ?? now,
-                RegisteredAt = now,
-                LastVerification = string.IsNullOrEmpty(expected) ? Verification.NotVerified : Verification.Intact,
-                LastVerifiedAt = string.IsNullOrEmpty(expected) ? null : now,
-            };
-            db.Evidence.Add(e);
-            await db.SaveChangesAsync();
-            await chain.AppendAsync(id, e.Id, "evidência registrada", Actor(http),
-                $"{e.Label} {e.OriginalName} ({e.Size} bytes) SHA-256 {e.Sha256}"
-                + (string.IsNullOrEmpty(expected) ? "" : "; confere com o hash da aquisição"));
-            return Results.Created($"/api/v1/evidence/{e.Id}", EvidenceOut.From(e));
+                await db.Entry(c).ReloadAsync();
+                if (c.Status == CaseStatus.Closed) return ClosedCase();
+                var now = clock.GetUtcNow().UtcDateTime;
+                var e = new Evidence
+                {
+                    CaseId = id,
+                    Label = await NextLabel(db, id),
+                    Description = description?.Trim() ?? "",
+                    Kind = kind ?? EvidenceKind.File,
+                    OriginalName = Path.GetFileName(file.FileName),
+                    Size = saved.Size, Md5 = saved.Md5, Sha1 = saved.Sha1, Sha256 = saved.Sha256,
+                    StoredPath = saved.Path,
+                    Source = source?.Trim() ?? "",
+                    AcquiredBy = Actor(http),
+                    AcquiredAt = acquiredAt?.ToUniversalTime() ?? now,
+                    RegisteredAt = now,
+                    LastVerification = string.IsNullOrEmpty(expected) ? Verification.NotVerified : Verification.Intact,
+                    LastVerifiedAt = string.IsNullOrEmpty(expected) ? null : now,
+                };
+                db.Evidence.Add(e);
+                await db.SaveChangesAsync();
+                await chain.AppendAsync(id, e.Id, "evidência registrada", Actor(http),
+                    $"{e.Label} {e.OriginalName} ({e.Size} bytes) SHA-256 {e.Sha256}"
+                    + (string.IsNullOrEmpty(expected) ? "" : "; confere com o hash da aquisição"));
+                return Results.Created($"/api/v1/evidence/{e.Id}", EvidenceOut.From(e));
+            });
         }).DisableAntiforgery();
 
         api.MapPost("/cases/{id:int}/evidence/external", async (int id, ExternalEvidenceIn body, LabDb db, CustodyChain chain,
-            TimeProvider clock, HttpContext http) =>
+            TimeProvider clock, HttpContext http) => await chain.InTransactionAsync(async () =>
         {
             var c = await db.Cases.FindAsync(id);
             if (c is null) return Results.NotFound();
+            if (c.Status == CaseStatus.Closed) return ClosedCase();
+            if (Missing(("description", body.Description), ("originalName", body.OriginalName), ("sha256", body.Sha256),
+                ("source", body.Source), ("acquiredBy", body.AcquiredBy)) is { } missing) return missing;
             var sha = body.Sha256.Trim().ToLowerInvariant();
             if (sha.Length != 64 || !sha.All(Uri.IsHexDigit))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["sha256"] = ["SHA-256 inválido"] });
@@ -148,7 +188,7 @@ public static class Api
             await chain.AppendAsync(id, e.Id, "evidência externa registrada", Actor(http),
                 $"{e.Label} {e.OriginalName} ({e.Size} bytes) SHA-256 {e.Sha256}, guardada em {e.Source}");
             return Results.Created($"/api/v1/evidence/{e.Id}", EvidenceOut.From(e));
-        });
+        }));
 
         api.MapPost("/evidence/{id:int}/verify", async (int id, LabDb db, EvidenceStore store, CustodyChain chain, TimeProvider clock, HttpContext http) =>
         {
@@ -156,23 +196,28 @@ public static class Api
             if (e is null) return Results.NotFound();
             if (e.StoredPath == "") return Results.Problem("evidência externa: verifique o hash na mídia original", statusCode: 409);
             var current = await store.RehashAsync(e.StoredPath, http.RequestAborted);
-            e.LastVerification = current is null ? Verification.Missing : current == e.Sha256 ? Verification.Intact : Verification.Mismatch;
-            e.LastVerifiedAt = clock.GetUtcNow().UtcDateTime;
-            await db.SaveChangesAsync();
-            var detail = e.LastVerification switch
+            return await chain.InTransactionAsync(async () =>
             {
-                Verification.Intact => $"{e.Label} íntegra: SHA-256 {current}",
-                Verification.Missing => $"{e.Label} não encontrada no armazenamento",
-                _ => $"{e.Label} ALTERADA: esperado {e.Sha256}, calculado {current}",
-            };
-            await chain.AppendAsync(e.CaseId, e.Id, "integridade verificada", Actor(http), detail);
-            return Results.Ok(new { evidence = EvidenceOut.From(e), current, intact = e.LastVerification == Verification.Intact });
+                e.LastVerification = current is null ? Verification.Missing : current == e.Sha256 ? Verification.Intact : Verification.Mismatch;
+                e.LastVerifiedAt = clock.GetUtcNow().UtcDateTime;
+                await db.SaveChangesAsync();
+                var detail = e.LastVerification switch
+                {
+                    Verification.Intact => $"{e.Label} íntegra: SHA-256 {current}",
+                    Verification.Missing => $"{e.Label} não encontrada no armazenamento",
+                    _ => $"{e.Label} ALTERADA: esperado {e.Sha256}, calculado {current}",
+                };
+                await chain.AppendAsync(e.CaseId, e.Id, "integridade verificada", Actor(http), detail);
+                return Results.Ok(new { evidence = EvidenceOut.From(e), current, intact = e.LastVerification == Verification.Intact });
+            });
         });
 
         api.MapGet("/evidence/{id:int}/download", async (int id, LabDb db, EvidenceStore store, CustodyChain chain, HttpContext http) =>
         {
             var e = await db.Evidence.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (e is null || e.StoredPath == "") return Results.NotFound();
+            if (!File.Exists(store.FullPath(e.StoredPath)))
+                return Results.Problem($"{e.Label} não está no armazenamento; registre uma verificação de integridade", statusCode: 409);
             await chain.AppendAsync(e.CaseId, e.Id, "cópia retirada", Actor(http), $"{e.Label} baixada para análise");
             return Results.File(store.FullPath(e.StoredPath), "application/octet-stream", e.OriginalName);
         });
@@ -182,7 +227,8 @@ public static class Api
         api.MapGet("/cases/{id:int}/custody", async (int id, LabDb db) =>
             await db.Custody.AsNoTracking().Where(c => c.CaseId == id).OrderBy(c => c.Seq).ToListAsync());
 
-        api.MapGet("/cases/{id:int}/custody/verify", async (int id, CustodyChain chain) => await chain.VerifyAsync(id));
+        api.MapGet("/cases/{id:int}/custody/verify", async (int id, LabDb db, CustodyChain chain) =>
+            await db.Cases.AnyAsync(c => c.Id == id) ? Results.Ok(await chain.VerifyAsync(id)) : Results.NotFound());
 
         api.MapPost("/cases/{id:int}/custody", async (int id, CustodyIn body, LabDb db, CustodyChain chain, HttpContext http) =>
         {
@@ -190,6 +236,7 @@ public static class Api
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["action"] = [$"use uma de: {string.Join(", ", Actions.Manual)}"] });
             if (string.IsNullOrWhiteSpace(body.Details))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["descreva o que aconteceu"] });
+            if (!await db.Cases.AnyAsync(c => c.Id == id)) return Results.NotFound();
             if (body.EvidenceId is { } ev && !await db.Evidence.AnyAsync(e => e.Id == ev && e.CaseId == id))
                 return Results.NotFound();
             var e = await chain.AppendAsync(id, body.EvidenceId, body.Action, Actor(http), body.Details.Trim());
@@ -198,9 +245,12 @@ public static class Api
 
         // Linha do tempo e achados --------------------------------------------------------
 
-        api.MapPost("/cases/{id:int}/analysis", async (int id, AnalysisIn body, LabDb db, CustodyChain chain, TimeProvider clock, HttpContext http) =>
+        api.MapPost("/cases/{id:int}/analysis", async (int id, AnalysisIn body, LabDb db, CustodyChain chain, TimeProvider clock, HttpContext http) => await chain.InTransactionAsync(async () =>
         {
-            if (!await db.Cases.AnyAsync(c => c.Id == id)) return Results.NotFound();
+            if (await db.Cases.FindAsync(id) is not { } target) return Results.NotFound();
+            if (target.Status == CaseStatus.Closed) return ClosedCase();
+            if (body.Events is null || body.Findings is null || string.IsNullOrWhiteSpace(body.Analyzer))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["analysis"] = ["informe analyzer, events e findings"] });
             Evidence? source = null;
             if (body.EvidenceId is { } ev)
             {
@@ -211,6 +261,11 @@ public static class Api
             var bad = body.Findings.Where(f => !Severities.Contains(f.Severity)).Select(f => f.RuleId).ToList();
             if (bad.Count > 0)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["severity"] = [$"severidade inválida em {string.Join(", ", bad)}"] });
+
+            // O hash do lote entra na custódia: prova qual resultado de análise foi importado, e só uma vez.
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body))));
+            if (await db.Custody.AnyAsync(e => e.CaseId == id && e.Action == "análise importada" && e.Details.Contains(digest)))
+                return Results.Problem("esta análise já foi importada neste caso", statusCode: 409);
 
             db.ChangeTracker.AutoDetectChangesEnabled = false;
             db.Timeline.AddRange(body.Events.Select(e => new TimelineEvent
@@ -228,13 +283,11 @@ public static class Api
             }));
             await db.SaveChangesAsync();
 
-            // O hash do lote entra na custódia: prova qual resultado de análise foi importado.
-            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body))));
             await chain.AppendAsync(id, body.EvidenceId, "análise importada", Actor(http),
                 $"{body.Events.Count} eventos e {body.Findings.Count} achados" + (source is null ? "" : $" de {source.Label}")
                 + $" por {body.Analyzer}; SHA-256 do lote {digest}");
             return Results.Ok(new { events = body.Events.Count, findings = body.Findings.Count, sha256 = digest });
-        });
+        }));
 
         api.MapGet("/cases/{id:int}/timeline", async (int id, LabDb db, DateTime? from, DateTime? to, string? source, string? kind,
             string? q, string? ip, string? user, string? refs, int? limit, int? offset) =>
@@ -246,7 +299,9 @@ public static class Api
             if (!string.IsNullOrEmpty(kind)) query = query.Where(t => t.Kind == kind);
             if (!string.IsNullOrEmpty(ip)) query = query.Where(t => t.Ip == ip);
             if (!string.IsNullOrEmpty(user)) query = query.Where(t => t.User == user);
-            if (!string.IsNullOrEmpty(q)) query = query.Where(t => EF.Functions.Like(t.Message, $"%{q}%"));
+            // Porcentagem e sublinhado aparecem em log e precisam ser procurados como texto.
+            var pattern = $"%{q?.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            if (!string.IsNullOrEmpty(q)) query = query.Where(t => EF.Functions.Like(t.Message, pattern, "\\"));
             if (!string.IsNullOrEmpty(refs))
             {
                 var list = refs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -303,6 +358,15 @@ public static class Api
             http.Response.Headers["X-Report-Sha256"] = digest;
             return Results.Text(text, html ? "text/html; charset=utf-8" : "text/markdown; charset=utf-8");
         });
+    }
+
+    private static IResult ClosedCase() =>
+        Results.Problem("caso encerrado não pode ser alterado; reabra o caso, e a reabertura fica na custódia", statusCode: 409);
+
+    private static IResult? Missing(params (string Field, string? Value)[] fields)
+    {
+        var errors = fields.Where(f => f.Value is null).ToDictionary(f => f.Field, _ => new[] { "campo obrigatório" });
+        return errors.Count == 0 ? null : Results.ValidationProblem(errors);
     }
 
     private static async Task<string> NextLabel(LabDb db, int caseId) =>
