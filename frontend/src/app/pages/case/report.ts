@@ -15,7 +15,7 @@ import { Case } from '../../core/models';
         <textarea name="conclusion" [(ngModel)]="conclusion" rows="9"
           placeholder="O que aconteceu, como foi confirmado, qual o impacto e o que foi feito para conter."></textarea>
         <div class="row">
-          <button class="btn ghost" [disabled]="busy()">Salvar conclusão</button>
+          <button class="btn ghost" [disabled]="busy() || case().status === 'Closed'">Salvar conclusão</button>
           @if (case().status === 'Open') {
             <button type="button" class="btn" (click)="close()" [disabled]="busy() || !conclusion.trim() || !session.investigator()">Encerrar caso</button>
           } @else {

@@ -192,10 +192,97 @@ public class ApiTests : IDisposable
     {
         var http = _lab.Investigator();
         var id = await NewCase(http);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { status = "Closed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { title = "Outro título", status = "Closed" })).StatusCode);
+        Assert.Equal("Acesso indevido ao servidor web", (await Json(await http.GetAsync($"/api/v1/cases/{id}"))).GetProperty("title").GetString());
         var closed = await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { conclusion = "Credencial vazada; acesso contido.", status = "Closed" });
         Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsync($"/api/v1/cases/{id}/evidence", LabFactory.Upload(Abc, "x.log"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Closed_case_only_changes_after_a_recorded_reopening()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { conclusion = "Acesso contido.", status = "Closed" });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { conclusion = "Outra versão." })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync($"/api/v1/cases/{id}/analysis",
+            new { analyzer = "x", events = Array.Empty<object>(), findings = Array.Empty<object>() })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await http.PatchAsJsonAsync($"/api/v1/cases/{id}", new { conclusion = "Outra versão.", status = "Open" })).StatusCode);
+        var actions = (await Json(await http.GetAsync($"/api/v1/cases/{id}/custody"))).EnumerateArray().Select(c => c.GetProperty("action").GetString()).ToList();
+        Assert.Equal(["caso aberto", "caso alterado", "caso encerrado", "caso alterado", "caso reaberto"], actions);
+    }
+
+    [Fact]
+    public async Task Failed_custody_record_undoes_the_change()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        using (var scope = _lab.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<LabDb>().Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER falha BEFORE INSERT ON CustodyEvents BEGIN SELECT RAISE(ABORT, 'disco cheio'); END");
+
+        var r = await http.PostAsync($"/api/v1/cases/{id}/evidence", LabFactory.Upload(Abc, "auth.log"));
+        Assert.Equal(HttpStatusCode.InternalServerError, r.StatusCode);
+        Assert.Empty((await Json(await http.GetAsync($"/api/v1/cases/{id}/evidence"))).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Simultaneous_uploads_get_distinct_labels_and_a_valid_chain()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        var uploads = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+            http.PostAsync($"/api/v1/cases/{id}/evidence", LabFactory.Upload(Encoding.ASCII.GetBytes($"arquivo {i}"), $"{i}.log"))));
+        Assert.All(uploads, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+
+        var labels = (await Json(await http.GetAsync($"/api/v1/cases/{id}/evidence"))).EnumerateArray().Select(e => e.GetProperty("label").GetString()).ToHashSet();
+        Assert.Equal(8, labels.Count);
+        Assert.True((await Json(await http.GetAsync($"/api/v1/cases/{id}/custody/verify"))).GetProperty("valid").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Erased_chain_is_not_reported_as_intact()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        using (var scope = _lab.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LabDb>();
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER custody_no_delete");
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM CustodyEvents");
+        }
+        Assert.False((await Json(await http.GetAsync($"/api/v1/cases/{id}/custody/verify"))).GetProperty("valid").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/api/v1/cases/999/custody/verify")).StatusCode);
+    }
+
+    [Fact]
+    public async Task New_evidence_does_not_inherit_an_altered_stored_copy()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        await http.PostAsync($"/api/v1/cases/{id}/evidence", LabFactory.Upload(Abc, "auth.log"));
+        var stored = Path.Combine(_lab.DataDir, "evidencias", "ba", "78", AbcSha256);
+        File.SetAttributes(stored, FileAttributes.Normal);
+        await File.WriteAllTextAsync(stored, "abd");
+
+        var r = await http.PostAsync($"/api/v1/cases/{id}/evidence", LabFactory.Upload(Abc, "copia.log", AbcSha256));
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task Same_analysis_is_imported_once_and_search_treats_wildcards_as_text()
+    {
+        var http = _lab.Investigator();
+        var id = await NewCase(http);
+        object Event(string message) => new { @ref = message, timestamp = "2026-12-01T03:00:00Z", source = "web", kind = "http", message };
+        var analysis = new { analyzer = "x", events = new[] { Event("disco 100% cheio"), Event("disco 1000 blocos") }, findings = Array.Empty<object>() };
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync($"/api/v1/cases/{id}/analysis", analysis)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await http.PostAsJsonAsync($"/api/v1/cases/{id}/analysis", analysis)).StatusCode);
+        Assert.Equal(1, (await Json(await http.GetAsync($"/api/v1/cases/{id}/timeline?q=100%25"))).GetProperty("total").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync($"/api/v1/cases/{id}/analysis", new { analyzer = "x" })).StatusCode);
     }
 
     [Fact]
