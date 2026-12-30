@@ -228,7 +228,7 @@ def anti_forensics(events: list[Event], t: Thresholds, _: list[Finding]) -> list
     out = []
     for e in events:
         if e.kind == "log_cleared":
-            out.append(Finding("FL-008", f"Log de segurança apagado em {e.host}", "critical", "T1070.001",
+            out.append(Finding("FL-008", f"Log de segurança apagado em {e.host}", "critical", "T1685.005",
                                f"{e.message}. Eventos anteriores a este ponto podem ter sido destruídos; "
                                "procure cópias no coletor central.", [e]))
         elif (c := _command(e)) and ANTI_FORENSICS.search(c):
