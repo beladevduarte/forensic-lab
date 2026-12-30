@@ -110,7 +110,7 @@ Detalhes que mudam o resultado de uma perícia:
 | FL-005 | Shell de root via sudo | T1548.003 |
 | FL-006 | Download pela linha de comando, download seguido de `chmod +x`, `curl \| sh`, PowerShell codificado | T1105, T1059 |
 | FL-007 | Conta criada, crontab substituído, chave em `authorized_keys`, serviço instalado | T1136, T1053, T1098.004, T1543 |
-| FL-008 | Log de segurança apagado, `history -c`, truncamento de `/var/log` | T1070 |
+| FL-008 | Log de segurança apagado, `history -c`, truncamento de `/var/log` | T1685.005, T1070.003 |
 | FL-009 | Inclusão em grupo privilegiado | T1098 |
 | FL-010 | Varredura do site, com identificação da ferramenta | T1595.002 |
 | FL-011 | Script em pasta de upload executado com parâmetro de comando, ligado ao POST que o enviou | T1505.003 |
